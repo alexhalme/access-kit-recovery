@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <meta name="theme-color" content="#f3efe2">
+<meta name="recover-version" content="v2-utf8-fix">
 <title>Access Kit Recovery</title>
 <style>
   :root {
@@ -574,13 +575,43 @@ function runScanLoop(video) {
 
 function handleQRDecoded(text, source) {
   const statusEl = $('scannerStatus');
-  // Find first empty share row or create one
+  const trimmed = (text || '').trim();
+  if (!trimmed) {
+    statusEl.textContent = 'empty QR payload';
+    statusEl.className = 'scanner-status error';
+    return;
+  }
+
+  // Extract just the hex portion for dedup comparison (handles "ts|i|k|n|hex" format)
+  let scannedHex = trimmed;
+  if (scannedHex.includes('|')) {
+    const parts = scannedHex.split('|');
+    if (parts.length === 5) scannedHex = parts[4].trim();
+    else scannedHex = parts[parts.length - 1].trim();
+  }
+  scannedHex = scannedHex.replace(/\s+/g, '').toLowerCase();
+
+  // Check for duplicates among existing valid shares
+  const existing = shares.find(s => s.valid && s.hex.toLowerCase() === scannedHex);
+  if (existing) {
+    const idx = shares.indexOf(existing) + 1;
+    statusEl.textContent = `⚠ already added as share #${idx} — not duplicating`;
+    statusEl.className = 'scanner-status error';
+    // Briefly flash the existing row
+    existing.row.style.transition = 'background 0.3s';
+    existing.row.style.background = 'var(--amber)';
+    setTimeout(() => { existing.row.style.background = ''; }, 600);
+    return;
+  }
+
+  // Find first empty share row, or create one
   let target = shares.find(s => !s.raw.trim());
   if (!target) target = makeShareRow();
   target.textarea.value = text;
   parseShare(target, text);
   renumberShares();
   updateCombineButton();
+
   if (target.valid) {
     statusEl.textContent = `✓ scanned (${source})`;
     statusEl.className = 'scanner-status success';
@@ -589,6 +620,7 @@ function handleQRDecoded(text, source) {
     const validShares = shares.filter(s => s.valid);
     const metaWithK = validShares.find(s => s.meta?.k);
     if (metaWithK && validShares.length >= metaWithK.meta.k) {
+      stopCameraScan();
       setTimeout(doRecover, 300);
     }
   } else {
