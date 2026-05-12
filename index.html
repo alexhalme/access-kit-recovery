@@ -437,14 +437,24 @@ function doRecover() {
   showResult(hex);
 }
 
+// Decode hex as flat UTF-8 (1 byte per character).
+// This matches strToHexUtf8 used at split time in diceware.html.
+// NOTE: do NOT use secrets.hex2str() — it assumes UTF-16 (2 bytes per char) and produces garbage.
+function hexToStrUtf8(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i*2, 2), 16);
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+}
+
 function showResult(hex) {
   const resultEl = $('result');
   let html = '<h3>✓ Secret recovered</h3>';
 
   let obj = null;
+  let decodedText = null;
   try {
-    const text = secrets.hex2str(hex);
-    try { obj = JSON.parse(text); } catch {}
+    decodedText = hexToStrUtf8(hex);
+    try { obj = JSON.parse(decodedText); } catch {}
   } catch {}
 
   if (obj && typeof obj === 'object') {
@@ -458,12 +468,10 @@ function showResult(hex) {
     if (Object.keys(obj).length === 0) {
       html += rowField('Hex', hex);
     }
+  } else if (decodedText) {
+    html += rowField('Decoded text', decodedText);
+    html += rowField('Hex', hex);
   } else {
-    // Not JSON — show raw hex + text attempt
-    try {
-      const text = secrets.hex2str(hex);
-      html += rowField('Decoded text', text);
-    } catch {}
     html += rowField('Hex', hex);
   }
 
